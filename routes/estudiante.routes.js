@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const estudianteController = require('../controllers/estudiante.controller');
-const { verifyToken, verifyRole } = require('../middleware/auth.middleware');
+const { verificarToken, verificarRol } = require('../middleware/auth.middleware');
 
 // Todos los endpoints requieren autenticación y rol de estudiante
-router.use(verifyToken);
+router.use(verificarToken, verificarRol(['estudiante']));
 
 /**
  * GET /api/estudiante/profile
@@ -23,6 +23,24 @@ router.put('/profile', estudianteController.updateProfile);
  * Obtener todas las prácticas del estudiante
  */
 router.get('/practicas', estudianteController.getPracticas);
+
+/**
+ * GET /api/estudiante/favoritos
+ * Obtener los favoritos del estudiante
+ */
+router.get('/favoritos', estudianteController.getFavoritos);
+
+/**
+ * POST /api/estudiante/favoritos
+ * Agregar una oferta a favoritos
+ */
+router.post('/favoritos', estudianteController.addFavorito);
+
+/**
+ * DELETE /api/estudiante/favoritos/:id_oferta
+ * Eliminar una oferta de favoritos
+ */
+router.delete('/favoritos/:id_oferta', estudianteController.deleteFavorito);
 
 /**
  * GET /api/estudiante/stats

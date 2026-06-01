@@ -1,12 +1,13 @@
 const { createClient } = require('@supabase/supabase-js');
+require('dotenv').config();
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
-  throw new Error('Las variables SUPABASE_URL y SUPABASE_KEY son requeridas');
+  console.warn('⚠️ SUPABASE_URL or SUPABASE_KEY is not defined in .env');
 }
 
-const supabase = createClient(supabaseUrl, supabaseKey);
+const supabase = createClient(supabaseUrl || '', supabaseKey || '');
 
 module.exports = supabase;
