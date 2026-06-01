@@ -1,40 +1,15 @@
+// routes/practica.routes.js
 const express = require('express');
 const router = express.Router();
-const practicaController = require('../controllers/practica.controller');
-const { verifyToken } = require('../middleware/auth.middleware');
-const { validatePractica, validateUUID } = require('../middleware/validation.middleware');
+const { crearOferta, obtenerOfertas } = require('../controllers/practica.controller');
+const { verificarToken, verificarRol } = require('../middleware/auth.middleware');
 
-// Todos los endpoints requieren autenticación
-router.use(verifyToken);
+// Ambas rutas requieren estar logueados (verificarToken)
 
-/**
- * POST /api/practica
- * Crear nueva práctica
- */
-router.post('/', validatePractica, practicaController.createPractica);
+// POST /api/practicas/ofertas -> Solo el rol 'universidad' puede crear ofertas
+router.post('/ofertas', verificarToken, verificarRol(['universidad']), crearOferta);
 
-/**
- * GET /api/practica/:id
- * Obtener detalles de una práctica
- */
-router.get('/:id', validateUUID, practicaController.getPractica);
-
-/**
- * PUT /api/practica/:id
- * Actualizar una práctica
- */
-router.put('/:id', validateUUID, practicaController.updatePractica);
-
-/**
- * POST /api/practica/:id/seguimiento
- * Agregar seguimiento a una práctica
- */
-router.post('/:id/seguimiento', validateUUID, practicaController.addSeguimiento);
-
-/**
- * GET /api/practica/:id/seguimiento
- * Obtener seguimientos de una práctica
- */
-router.get('/:id/seguimiento', validateUUID, practicaController.getSeguimientos);
+// GET /api/practicas/ofertas -> Cualquier usuario logueado (ej. estudiante) puede verlas
+router.get('/ofertas', verificarToken, obtenerOfertas);
 
 module.exports = router;

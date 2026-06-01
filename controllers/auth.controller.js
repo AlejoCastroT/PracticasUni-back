@@ -1,183 +1,98 @@
-const supabase = require('../config/supabase');
-const bcrypt = require('bcryptjs');
-const { generateToken } = require('../utils/jwt');
+const bcrypt = require('bcrypt');
+const db = require('../config/db');
+const { generarToken } = require('../utils/jwt');
 
-/**
- * Registro de nuevo usuario
- */
-const register = async (req, res) => {
-  try {
-    const { email, password, nombre, apellido, carrera, universidad, documento, telefono, semestre } = req.body;
-    
-    // Verificar si el usuario ya existe
-    const { data: existingUser } = await supabase
-      .from('estudiante')
-      .select('id_estudiante')
-      .eq('correo', email)
-      .single();
-    
-    if (existingUser) {
-      return res.status(400).json({ error: 'El correo ya está registrado' });
-    }
-    
-    // Crear usuario en Supabase Auth
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email,
-      password
-    });
-    
-    if (authError) {
-      return res.status(400).json({ error: authError.message });
-    }
-    
-    const userId = authData.user.id;
-    
-    // Crear registro en tabla estudiante
-    const { error: dbError } = await supabase
-      .from('estudiante')
-      .insert([{
-        id_estudiante: userId,
-        nombre,
-        apellido,
-        documento,
-        correo: email,
-        telefono,
-        carrera,
-        semestre,
-        id_universidad: universidad,
-        rol: 'estudiante',
-        estado_practica: 'sin_practica'
-      }]);
-    
-    if (dbError) {
-      if (dbError.message?.includes('duplicate key value violates unique constraint "estudiante_pkey"')) {
-        return res.status(400).json({
-          error: 'El usuario ya existe en la tabla estudiante. Intenta iniciar sesión en lugar de registrarte de nuevo.'
+// 1. REGISTRO DE USUARIO
+const registrarUsuario = async (req, res) => {
+    // 💡 CORRECCIÓN 1: Recibimos el 'nombre' que manda tu frontend
+    const { nombre, correo, password, rol } = req.body;
+
+    try {
+        // Verificar si el correo ya existe
+        const usuarioExistente = await db.query('SELECT * FROM usuarios WHERE correo = $1', [correo]);
+        if (usuarioExistente.rows.length > 0) {
+            return res.status(400).json({ mensaje: 'El correo ya está registrado' });
+        }
+
+        // Encriptar la contraseña
+        const salt = await bcrypt.genSalt(10);
+        const passwordEncriptada = await bcrypt.hash(password, salt);
+
+        // Guardar el nuevo usuario en la base de datos
+        const nuevoUsuario = await db.query(
+            'INSERT INTO usuarios (correo, password, rol) VALUES ($1, $2, $3) RETURNING id_usuario, correo, rol',
+            [correo, passwordEncriptada, rol]
+        );
+
+        const idUsuario = nuevoUsuario.rows[0].id_usuario;
+
+        // 💡 CORRECCIÓN 2: Creamos el perfil dependiendo del rol
+        if (rol === 'estudiante') {
+            await db.query(
+                `INSERT INTO estudiante (id_usuario, nombre, apellido, documento, carrera, semestre, estado_practica)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [idUsuario, nombre, '', '', '', 0, 'buscando']
+            );
+        } else if (rol === 'universidad') {
+            // Creamos el registro en la tabla universidad
+            // Asumo que tu tabla 'universidad' tiene al menos las columnas 'id_usuario' y 'nombre'
+            await db.query(
+                `INSERT INTO universidad (id_usuario, nombre)
+                 VALUES ($1, $2)`,
+                [idUsuario, nombre]
+            );
+        }
+
+        res.status(201).json({
+            mensaje: 'Usuario creado exitosamente',
+            usuario: nuevoUsuario.rows[0]
         });
-      }
-      // Limpiar usuario de Auth si falla el registro en BD
-      await supabase.auth.admin.deleteUser(userId);
-      return res.status(400).json({ error: dbError.message });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ mensaje: 'Error al registrar el usuario' });
     }
-    
-    // Generar JWT
-    const token = generateToken(userId, email, 'estudiante');
-    
-    res.status(201).json({
-      message: 'Usuario registrado exitosamente',
-      token,
-      user: {
-        id: userId,
-        email,
-        nombre,
-        apellido,
-        documento,
-        telefono,
-        carrera,
-        semestre,
-        rol: 'estudiante'
-      }
-    });
-  } catch (error) {
-    console.error('Register error:', error);
-    res.status(500).json({ error: error.message });
-  }
 };
 
-/**
- * Login de usuario
- */
-const login = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    
-    // Autenticar con Supabase
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-    
-    if (authError) {
-      return res.status(401).json({ error: 'Credenciales inválidas' });
-    }
-    
-    // Obtener datos del usuario
-    const { data: userData, error: userError } = await supabase
-      .from('estudiante')
-      .select('*')
-      .eq('id_estudiante', authData.user.id)
-      .single();
-    
-    if (userError) {
-      return res.status(404).json({ error: 'Usuario no encontrado' });
-    }
-    
-    // Generar JWT
-    const token = generateToken(authData.user.id, email, userData.rol);
-    
-    res.status(200).json({
-      message: 'Login exitoso',
-      token,
-      user: {
-        id: userData.id_estudiante,
-        email: userData.correo,
-        nombre: userData.nombre,
-        apellido: userData.apellido,
-        rol: userData.rol,
-        carrera: userData.carrera
-      }
-    });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: error.message });
-  }
-};
+// 2. INICIO DE SESIÓN (LOGIN)
+const loginUsuario = async (req, res) => {
+    const { correo, password } = req.body;
 
-/**
- * Verificar token
- */
-const verifyAuth = async (req, res) => {
-  try {
-    // El token fue verificado por el middleware
-    const { data: userData } = await supabase
-      .from('estudiante')
-      .select('*')
-      .eq('id_estudiante', req.user.userId)
-      .single();
-    
-    if (!userData) {
-      return res.status(404).json({ error: 'Usuario no encontrado' });
-    }
-    
-    res.status(200).json({
-      message: 'Token válido',
-      user: {
-        id: userData.id_estudiante,
-        email: userData.correo,
-        nombre: userData.nombre,
-        apellido: userData.apellido,
-        rol: userData.rol,
-        carrera: userData.carrera
-      }
-    });
-  } catch (error) {
-    console.error('Verify auth error:', error);
-    res.status(500).json({ error: error.message });
-  }
-};
+    try {
+        // Buscar si el usuario existe
+        const resultado = await db.query('SELECT * FROM usuarios WHERE correo = $1', [correo]);
+        if (resultado.rows.length === 0) {
+            return res.status(401).json({ mensaje: 'Credenciales inválidas' });
+        }
 
-/**
- * Logout (en el client eliminar el token)
- */
-const logout = (req, res) => {
-  res.status(200).json({
-    message: 'Logout exitoso. Por favor elimina el token en el client.'
-  });
+        const usuario = resultado.rows[0];
+
+        // Comparar la contraseña enviada con la encriptada en la base de datos
+        const passwordValida = await bcrypt.compare(password, usuario.password);
+        if (!passwordValida) {
+            return res.status(401).json({ mensaje: 'Credenciales inválidas' });
+        }
+
+        // Generar el Token
+        const token = generarToken(usuario);
+
+        res.status(200).json({
+            mensaje: 'Login exitoso',
+            token,
+            usuario: {
+                id_usuario: usuario.id_usuario,
+                correo: usuario.correo,
+                rol: usuario.rol
+            }
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ mensaje: 'Error al iniciar sesión' });
+    }
 };
 
 module.exports = {
-  register,
-  login,
-  verifyAuth,
-  logout
+    registrarUsuario,
+    loginUsuario
 };
